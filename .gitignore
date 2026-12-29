@@ -3,6 +3,8 @@ dist/
 out/
 *.log
 .DS_Store
+Claude outputs/
+workflow-fix.patch
 Thumbs.db
 .env
 src/renderer/app.css

@@ -11,7 +11,6 @@
 | Windows (۶۴ بیتی) | `AttendanceReport-Setup-x.y.z.exe` | نصب‌کننده با میان‌بر دسکتاپ و منوی Start |
 | Windows (بدون نصب) | `AttendanceReport-x.y.z-portable.exe` | اجرای مستقیم؛ اجرای اول کمی کندتر است |
 | macOS (Apple Silicon و Intel) | `AttendanceReport-x.y.z-mac-universal.dmg` | فایل dmg را باز کنید و برنامه را به Applications بکشید |
-| Linux | `AttendanceReport-x.y.z-linux-x86_64.AppImage` | `chmod +x` و اجرا |
 
 **Windows:** چون فایل امضای دیجیتال ندارد، SmartScreen هشدار می‌دهد: «More info ← Run anyway».
 
@@ -35,7 +34,6 @@ Windows: `%APPDATA%\Attendance Report` — macOS: `~/Library/Application Support
 | Windows (نصب‌کننده) | electron-updater: دانلود و نصب بی‌صدا، سپس اجرای مجدد |
 | macOS | دانلود zip، بررسی هش SHA-512، جایگزینی برنامه در Applications و اجرای مجدد |
 | Windows (پرتابل) | دانلود فایل جدید کنار فایل فعلی و اجرای آن |
-| Linux (AppImage) | electron-updater: جایگزینی فایل AppImage |
 
 روی مک، به‌روزرسانی داخلی Apple (Squirrel) فقط برنامه‌های دارای گواهی Apple Developer را می‌پذیرد؛ برای همین برنامه خودش فایل را دانلود، هش آن را با `latest-mac.yml` مقایسه و جایگزین می‌کند. اگر برنامه اجازه نوشتن در پوشه‌اش را نداشته باشد، نسخه جدید در Finder نشان داده می‌شود.
 
@@ -71,7 +69,6 @@ npm test                  # core unit tests (node:test)
 npm run check             # syntax check of all JS files
 npm run build:win         # Windows installer + portable (on Linux needs wine + wine32)
 npm run build:mac         # on a Mac: .dmg + .zip for Apple Silicon (ad-hoc signed)
-npm run build:linux       # AppImage
 ```
 
 ### Release
@@ -84,7 +81,7 @@ git commit -am "chore: release 1.0.1"
 git tag v1.0.1 && git push origin main v1.0.1
 ```
 
-The workflow builds Windows (NSIS + portable), macOS (universal dmg + zip, ad-hoc signed) and Linux (AppImage), then publishes them to the GitHub release for that tag. It also uploads `latest.yml`, `latest-mac.yml` and `latest-linux.yml`, which the in-app updater reads — every release must be published through this workflow (or include those files) for installed apps to see it. It can also be started manually from the Actions tab with a version number. The publish job stops with an error if a feed or a file listed in it is missing.
+The workflow builds Windows (NSIS + portable) and macOS (universal dmg + zip, ad-hoc signed), then publishes them to the GitHub release for that tag. It also uploads `latest.yml` and `latest-mac.yml`, which the in-app updater reads — every release must be published through this workflow (or include those files) for installed apps to see it. It can also be started manually from the Actions tab with a version number. The publish job stops with an error if a feed or a file listed in it is missing.
 
 ### Testing updates locally
 
@@ -94,7 +91,7 @@ The updater is disabled when running from source unless a feed is given (ignored
 ATT_UPDATE_FEED=http://127.0.0.1:8080/ ATT_UPDATE_MODE=mac npm start   # mac | portable | native | manual
 ```
 
-Serve `latest-mac.yml` / `latest.yml` / `latest-linux.yml` and the files they list from that URL.
+Serve `latest-mac.yml` / `latest.yml` and the files they list from that URL.
 
 ### Dev helpers
 
@@ -118,7 +115,7 @@ src/main/      main.js (window + IPC), preload.js (contextBridge API), settings.
 src/renderer/  index.html, styles.css, app.js (no framework)
 build/         afterPack.js (sets exe icon/version with resedit — no Wine needed for that step)
 scripts/       check.js (CI syntax check), dev/ (local helpers)
-assets/        icon.ico (Windows), icon.icns (macOS, 824/1024 grid), icon-1024.png (Linux), icon.png (window),
+assets/        icon.ico (Windows), icon.icns (macOS, 824/1024 grid), icon-1024.png (master artwork), icon.png (window),
                icon-small.png (header). Sizes up to 40 px (up to 64 px on macOS) use the clock-only artwork
 ```
 
