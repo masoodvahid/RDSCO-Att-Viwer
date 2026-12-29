@@ -19,6 +19,8 @@ const { app, net, shell } = require('electron');
 const { execFile, spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const { Readable } = require('stream');
+const { pipeline } = require('stream/promises');
 const core = require('./update-core');
 
 const REPO = { owner: 'masoodvahid', repo: 'RDSCO-Att-Viwer' };
@@ -187,25 +189,21 @@ class Updater {
     try {
       const res = await this.fetchOk(url, { signal: this.abort.signal });
       const total = Number(res.headers.get('content-length')) || asset.size || null;
-      const out = fs.createWriteStream(part);
-      const reader = res.body.getReader();
       let transferred = 0;
       let last = 0;
-      try {
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          transferred += value.length;
-          if (!out.write(Buffer.from(value))) await new Promise((r) => out.once('drain', r));
+      const progress = async function* progress(source) {
+        for await (const chunk of source) {
+          transferred += chunk.length;
           const now = Date.now();
           if (now - last > 200) {
             last = now;
             this.set({ transferred, total, percent: total ? Math.min(99, Math.round((transferred / total) * 100)) : null });
           }
+          yield chunk;
         }
-      } finally {
-        await new Promise((r) => out.end(r));
-      }
+      }.bind(this);
+      // pipeline: a write error (disk full, no permission) rejects here instead of crashing the app
+      await pipeline(Readable.fromWeb(res.body), progress, fs.createWriteStream(part), { signal: this.abort.signal });
       if (total && transferred !== total) throw new Error('دانلود ناقص ماند؛ دوباره تلاش کنید.');
       if (asset.sha512) {
         const actual = await core.sha512Base64(part);
@@ -264,11 +262,13 @@ class Updater {
     if (this.state.status !== 'downloaded' || !this.pending) return this.state;
 
     if (this.pending.native) {
+      app.releaseSingleInstanceLock(); // the new version may start before this one has fully quit
       setImmediate(() => this.nativeUpdater().quitAndInstall(true, true)); // silent install, then relaunch
       return this.state;
     }
 
     if (this.pending.exe) { // Windows portable
+      app.releaseSingleInstanceLock();
       this.launchThenQuit(this.pending.exe, [], {});
       return this.state;
     }
@@ -297,7 +297,10 @@ class Updater {
   /** Starts a detached helper and quits only once it is actually running. */
   launchThenQuit(cmd, args, opts) {
     let child;
-    const fail = (err) => this.set({ status: 'error', phase: 'install', error: `اجرای نسخه جدید ممکن نشد: ${err.message}` });
+    const fail = (err) => {
+      app.requestSingleInstanceLock(); // still running: take the lock back
+      this.set({ status: 'error', phase: 'install', error: `اجرای نسخه جدید ممکن نشد: ${err.message}` });
+    };
     try {
       child = spawn(cmd, args, { detached: true, stdio: 'ignore', ...opts });
     } catch (err) { fail(err); return; }

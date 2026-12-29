@@ -84,7 +84,7 @@ git commit -am "chore: release 1.0.1"
 git tag v1.0.1 && git push origin main v1.0.1
 ```
 
-The workflow builds Windows (NSIS + portable), macOS (universal dmg + zip, ad-hoc signed) and Linux (AppImage), then publishes them to the GitHub release for that tag. It also uploads `latest.yml`, `latest-mac.yml` and `latest-linux.yml`, which the in-app updater reads — every release must be published through this workflow (or include those files) for installed apps to see it. It can also be started manually from the Actions tab with a version number.
+The workflow builds Windows (NSIS + portable), macOS (universal dmg + zip, ad-hoc signed) and Linux (AppImage), then publishes them to the GitHub release for that tag. It also uploads `latest.yml`, `latest-mac.yml` and `latest-linux.yml`, which the in-app updater reads — every release must be published through this workflow (or include those files) for installed apps to see it. It can also be started manually from the Actions tab with a version number. The publish job stops with an error if a feed or a file listed in it is missing.
 
 ### Testing updates locally
 
@@ -110,13 +110,16 @@ Project layout:
 
 ```
 src/core/      parser.js (ZK attlog), engine.js (clock fix, pairing, blocks, shift matching),
-               report.js (report model), time.js (Jalali helpers), defaults.js (first-run settings)
+               report.js (report model), time.js (Jalali helpers), text.js (file encodings),
+               defaults.js (first-run settings)
 src/export/    excel.js (exceljs, RTL), pdf-html.js + pdf.js (printToPDF, one employee per page)
 src/main/      main.js (window + IPC), preload.js (contextBridge API), settings.js (JSON store),
                updater.js + update-core.js (in-app updates from GitHub Releases)
 src/renderer/  index.html, styles.css, app.js (no framework)
 build/         afterPack.js (sets exe icon/version with resedit — no Wine needed for that step)
 scripts/       check.js (CI syntax check), dev/ (local helpers)
+assets/        icon.ico (Windows), icon.icns (macOS, 824/1024 grid), icon-1024.png (Linux), icon.png (window),
+               icon-small.png (header). Sizes up to 40 px (up to 64 px on macOS) use the clock-only artwork
 ```
 
 Security: `contextIsolation`, `sandbox`, no `nodeIntegration`, strict CSP, navigation blocked.

@@ -41,7 +41,8 @@ function parseAttLog(text, sourceName = '') {
       const g = jalaali.toGregorian(y, mo, d);
       y = g.gy; mo = g.gm; d = g.gd;
     }
-    if (mo < 1 || mo > 12 || d < 1 || d > 31 || hh > 23 || mi > 59 || ss > 59) {
+    // Real calendar dates only: Date.UTC would silently turn 02-31 into 03-03
+    if (y > 2200 || mo < 1 || mo > 12 || d < 1 || d > new Date(Date.UTC(y, mo, 0)).getUTCDate() || hh > 23 || mi > 59 || ss > 59) {
       errors.push({ line: idx + 1, text: rawLine.slice(0, 120) });
       return;
     }

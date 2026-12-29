@@ -7,7 +7,8 @@ const { parseAttLog } = require('../core/parser');
 const { processAll } = require('../core/engine');
 const { buildReport } = require('../core/report');
 const T = require('../core/time');
-const { SettingsStore, sanitize } = require('./settings');
+const { decodeText } = require('../core/text');
+const { SettingsStore, parseBackup } = require('./settings');
 const { Updater, registerUpdaterIpc } = require('./updater');
 const { writeExcel, readEmployeeList } = require('../export/excel');
 const { writePdf } = require('../export/pdf');
@@ -20,22 +21,14 @@ const state = { files: [], result: null };
 
 // ------------------------------------------------------------------ data
 
-/** Device software exports ASCII/UTF-8, but some tools save UTF-16 — detect by BOM / NUL bytes. */
-function readText(p) {
-  const buf = fs.readFileSync(p);
-  if (buf[0] === 0xff && buf[1] === 0xfe) return buf.toString('utf16le', 2);
-  if (buf[0] === 0xfe && buf[1] === 0xff) return Buffer.from(buf.subarray(2)).swap16().toString('utf16le');
-  if (buf.length > 3 && buf[1] === 0 && buf[3] === 0) return buf.toString('utf16le');
-  return buf.toString('utf8');
+function readLog(p) {
+  const { punches, errors } = parseAttLog(decodeText(fs.readFileSync(p)), path.basename(p));
+  return { path: p, name: path.basename(p), punches, errors };
 }
 
 function loadFiles(paths) {
   const byPath = new Map(state.files.map((f) => [f.path, f]));
-  for (const p of paths) {
-    const text = readText(p);
-    const parsed = parseAttLog(text, path.basename(p));
-    byPath.set(p, { path: p, name: path.basename(p), punches: parsed.punches, errors: parsed.errors });
-  }
+  for (const p of paths) byPath.set(p, readLog(p)); // a file loaded again replaces the old copy
   state.files = [...byPath.values()];
   store.save({ lastFiles: state.files.map((f) => f.path) });
   recompute();
@@ -163,9 +156,7 @@ function registerIpc() {
       filters: [{ name: 'JSON', extensions: ['json'] }],
     });
     if (res.canceled || !res.filePaths.length) return null;
-    const data = sanitize(JSON.parse(fs.readFileSync(res.filePaths[0], 'utf8')));
-    delete data.lastFiles;
-    store.save(data);
+    store.save(parseBackup(fs.readFileSync(res.filePaths[0], 'utf8')));
     recompute();
     return { settings: store.data, summary: summary() };
   });
@@ -200,8 +191,20 @@ function registerIpc() {
     return { jy: p.jy, jm: p.jm, jd: p.jd };
   });
 
-  handle('shell:open', (p) => shell.openPath(p));
+  handle('shell:open', async (p) => {
+    const error = await shell.openPath(p); // resolves with an error text instead of rejecting
+    if (error) throw new Error('فایل باز نشد؛ برنامه‌ای برای باز کردن آن پیدا نشد یا فایل جابه‌جا شده است.');
+  });
   handle('shell:showInFolder', (p) => shell.showItemInFolder(p));
+}
+
+/** Persian message for the usual save failures (most often: the old report is still open in Excel). */
+function saveError(err) {
+  if (['EBUSY', 'EPERM', 'EACCES'].includes(err.code)) {
+    return new Error('فایل ذخیره نشد. اگر همین فایل در اکسل یا PDF‌خوان باز است آن را ببندید، یا مسیر دیگری انتخاب کنید.');
+  }
+  if (err.code === 'ENOSPC') return new Error('فایل ذخیره نشد؛ فضای دیسک کافی نیست.');
+  return err;
 }
 
 async function exportWith(filter, ext, writer) {
@@ -215,7 +218,7 @@ async function exportWith(filter, ext, writer) {
     filters: [ext === 'pdf' ? { name: 'PDF', extensions: ['pdf'] } : { name: 'Excel', extensions: ['xlsx'] }],
   });
   if (res.canceled || !res.filePath) return null;
-  await writer(report, res.filePath);
+  try { await writer(report, res.filePath); } catch (err) { throw saveError(err); }
   return res.filePath;
 }
 
@@ -229,7 +232,7 @@ function createWindow() {
     minHeight: 640,
     backgroundColor: '#f5f6f8',
     title: 'گزارش تردد پرسنل',
-    icon: path.join(__dirname, '..', '..', 'assets', 'icon.png'),
+    icon: path.join(__dirname, '..', '..', 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -266,14 +269,28 @@ function setMenu() {
   ]));
 }
 
+// Windows groups taskbar buttons and picks their icon by this id (same as build.appId)
+if (process.platform === 'win32') app.setAppUserModelId('ir.sharifdigital.attendance-report');
+
+// One instance only: two windows would overwrite each other's settings.json
+const primary = app.requestSingleInstanceLock();
+if (!primary) app.quit();
+app.on('second-instance', () => {
+  if (!win || win.isDestroyed()) { if (store) createWindow(); return; }
+  if (win.isMinimized()) win.restore();
+  win.focus();
+});
+
 app.whenReady().then(() => {
+  if (!primary) return;
   setMenu();
   store = new SettingsStore(app.getPath('userData'));
   // Reload the files from last session if they still exist
-  const last = (store.data.lastFiles || []).filter((p) => fs.existsSync(p));
-  if (last.length) {
-    try { loadFiles(last); } catch (e) { console.error('reload last files', e); }
+  // (one by one, so a single unreadable file does not drop the others)
+  for (const p of (store.data.lastFiles || []).filter((f) => fs.existsSync(f))) {
+    try { state.files.push(readLog(p)); } catch (e) { console.error('reload last file', p, e); }
   }
+  try { recompute(); } catch (e) { console.error('reload last files', e); }
   updater = new Updater(() => win);
   registerIpc();
   createWindow();

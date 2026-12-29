@@ -33,6 +33,8 @@ module.exports = async function afterPack(context) {
       FileDescription: pkg.productName,
       CompanyName: pkg.companyName || '',
       OriginalFilename: `${pkg.productFilename}.exe`,
+      InternalName: pkg.productFilename,
+      LegalCopyright: pkg.copyright,
     });
     vi.outputToResourceEntries(res.entries);
   }

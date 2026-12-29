@@ -5,6 +5,8 @@ const path = require('path');
 const DEFAULTS = require('../core/defaults');
 const { DEFAULT_RULES } = require('../core/engine');
 
+const HOURS_MIN = 4, HOURS_MAX = 72; // sane range for maxShiftHours; 0 or huge values break the pairing model
+
 function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
 function sanitize(s) {
@@ -44,8 +46,25 @@ function sanitize(s) {
       }
     }
   }
+  out.rules.maxShiftHours = Math.min(HOURS_MAX, Math.max(HOURS_MIN, out.rules.maxShiftHours));
   if (Array.isArray(s.lastFiles)) out.lastFiles = s.lastFiles.filter((p) => typeof p === 'string').slice(0, 20);
   return out;
+}
+
+/**
+ * Reads a settings backup file. Returns only the sections the file contains, so restoring
+ * never resets anything else, and rejects files that are not a backup of this app.
+ */
+function parseBackup(text) {
+  let raw = null;
+  try { raw = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { /* reported below */ }
+  const keys = ['orgName', 'autoCheckUpdates', 'employees', 'employeeShifts', 'templates', 'clockRules', 'rules'];
+  const present = raw && typeof raw === 'object' ? keys.filter((k) => k in raw) : [];
+  if (!present.some((k) => ['employees', 'templates', 'clockRules', 'rules'].includes(k))) {
+    throw new Error('این فایل، پشتیبان تنظیمات این برنامه نیست.');
+  }
+  const clean = sanitize(raw);
+  return Object.fromEntries(present.map((k) => [k, clean[k]]));
 }
 
 class SettingsStore {
@@ -55,9 +74,14 @@ class SettingsStore {
   }
 
   load() {
+    let text;
+    try { text = fs.readFileSync(this.file, 'utf8'); } catch { return sanitize(null); } // first run
     try {
-      return sanitize(JSON.parse(fs.readFileSync(this.file, 'utf8')));
-    } catch {
+      return sanitize(JSON.parse(text));
+    } catch (err) {
+      // Keep the damaged file: the next save would otherwise erase names and shifts for good
+      console.error('settings.json is damaged', err);
+      try { fs.renameSync(this.file, `${this.file}.damaged-${Date.now()}`); } catch { /* best effort */ }
       return sanitize(null);
     }
   }
@@ -79,4 +103,4 @@ class SettingsStore {
   }
 }
 
-module.exports = { SettingsStore, sanitize };
+module.exports = { SettingsStore, sanitize, parseBackup };

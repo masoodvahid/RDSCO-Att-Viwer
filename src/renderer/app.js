@@ -60,6 +60,8 @@ function toast(msg, { error = false, actions = [], timeout = 5000 } = {}) {
   toastTimer = setTimeout(() => { el.hidden = true; }, error ? Math.max(timeout, 7000) : timeout);
 }
 
+const openPath = (p) => busy(null, () => call(api.openPath(p)));
+
 async function busy(btn, fn) {
   const html = btn ? btn.innerHTML : '';
   if (btn) { btn.disabled = true; btn.innerHTML = `<span class="spinner"></span>${html}`; }
@@ -171,11 +173,19 @@ function syncMonthSelect() {
   sel.value = [...sel.options].some((o) => o.value === v) ? v : '';
 }
 
+/** Date box → "1405/06/01"; '' when empty (= no limit). A typo must not silently widen the report. */
+function readDate(sel, label) {
+  const raw = $(sel).value.trim();
+  const v = normDate(raw);
+  if (raw && !v) throw new Error(`${label} معتبر نیست؛ تاریخ را به شکل ۱۴۰۵/۰۶/۰۱ وارد کنید.`);
+  return v;
+}
+
 function currentFilter() {
   return {
     uids: [...S.selectedUids],
-    from: normDate($('#fromDate').value),
-    to: normDate($('#toDate').value),
+    from: readDate('#fromDate', 'تاریخ شروع'),
+    to: readDate('#toDate', 'تاریخ پایان'),
   };
 }
 
@@ -551,11 +561,11 @@ function bindAll() {
   $('#btnShow').onclick = () => busy($('#btnShow'), runReport);
   $('#btnExcel').onclick = () => busy($('#btnExcel'), async () => {
     const p = await call(api.exportExcel(currentFilter()));
-    if (p) toast('فایل اکسل ذخیره شد.', { actions: [['باز کردن', () => api.openPath(p)], ['نمایش در پوشه', () => api.showInFolder(p)]], timeout: 9000 });
+    if (p) toast('فایل اکسل ذخیره شد.', { actions: [['باز کردن', () => openPath(p)], ['نمایش در پوشه', () => api.showInFolder(p)]], timeout: 9000 });
   });
   $('#btnPdf').onclick = () => busy($('#btnPdf'), async () => {
     const p = await call(api.exportPdf(currentFilter()));
-    if (p) toast('گزارش PDF ذخیره شد.', { actions: [['باز کردن', () => api.openPath(p)], ['نمایش در پوشه', () => api.showInFolder(p)]], timeout: 9000 });
+    if (p) toast('گزارش PDF ذخیره شد.', { actions: [['باز کردن', () => openPath(p)], ['نمایش در پوشه', () => api.showInFolder(p)]], timeout: 9000 });
   });
 
   // employee picker
@@ -693,7 +703,7 @@ function bindAll() {
       else if (inp.type === 'checkbox') rules[inp.dataset.rule] = inp.checked;
       else rules[inp.dataset.rule] = Math.max(0, Number(toLatin(inp.value)) || 0);
     });
-    if (rules.maxShiftHours < 4) throw new Error('حداکثر فاصله ورود تا خروج باید حداقل ۴ ساعت باشد.');
+    if (rules.maxShiftHours < 4 || rules.maxShiftHours > 72) throw new Error('حداکثر فاصله ورود تا خروج باید بین ۴ تا ۷۲ ساعت باشد.');
     applyResult(await call(api.saveSettings({ rules, orgName })));
     toast('تنظیمات ذخیره شد و گزارش دوباره محاسبه شد.');
   });

@@ -3,7 +3,10 @@
  * Excel export (RTL). Durations are stored as real Excel time values with the
  * [h]:mm format, so the operator can sum/filter them in Excel directly.
  */
+const fs = require('fs');
 const ExcelJS = require('exceljs');
+const { toLatinDigits } = require('../core/time');
+const { decodeText } = require('../core/text');
 
 const FONT = 'Tahoma';
 const HEAD_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFF3F6' } };
@@ -135,24 +138,30 @@ async function writeExcel(report, filePath) {
   await wb.xlsx.writeFile(filePath);
 }
 
+/** Plain text of an Excel cell (rich text, formula results and hyperlinks are objects in exceljs). */
+function cellText(v) {
+  if (v == null) return '';
+  if (typeof v !== 'object') return String(v);
+  if (Array.isArray(v.richText)) return v.richText.map((r) => r.text).join('');
+  if ('result' in v) return cellText(v.result);
+  if ('text' in v) return cellText(v.text);
+  return '';
+}
+
 /** Reads a two-column (code, name) list from .xlsx or .csv for the employees table. */
 async function readEmployeeList(filePath) {
   const out = {};
   const lower = filePath.toLowerCase();
   let rows = [];
   if (lower.endsWith('.csv') || lower.endsWith('.txt')) {
-    const text = require('fs').readFileSync(filePath, 'utf8').replace(/^﻿/, '');
-    rows = text.split(/\r?\n/).map((l) => l.split(/[,;\t]/));
+    rows = decodeText(fs.readFileSync(filePath)).split(/\r?\n/)
+      .map((l) => l.split(/[,;\t]/).map((c) => c.trim().replace(/^"(.*)"$/, '$1')));
   } else {
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.readFile(filePath);
     const ws = wb.worksheets[0];
-    ws.eachRow((row) => {
-      const vals = row.values.slice(1).map((v) => (v && typeof v === 'object' && 'text' in v ? v.text : v));
-      rows.push(vals);
-    });
+    if (ws) ws.eachRow((row) => rows.push([cellText(row.getCell(1).value), cellText(row.getCell(2).value)]));
   }
-  const { toLatinDigits } = require('../core/time');
   for (const r of rows) {
     if (!r || r.length < 2) continue;
     const code = toLatinDigits(String(r[0] ?? '')).trim().replace(/^0+(?=\d)/, '');

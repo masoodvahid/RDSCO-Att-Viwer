@@ -27,6 +27,7 @@
     "resedit": "^3.1.0"
   },
   "productName": "Attendance Report",
+  "desktopName": "attendance-report.desktop",
   "private": true,
   "build": {
     "appId": "ir.sharifdigital.attendance-report",
@@ -38,7 +39,9 @@
       "src/**/*",
       "package.json",
       "assets/fonts/**/*",
-      "assets/icon.png"
+      "assets/icon.png",
+      "assets/icon.ico",
+      "assets/icon-small.png"
     ],
     "asar": true,
     "win": {
@@ -93,6 +96,7 @@
         "AppImage"
       ],
       "category": "Office",
+      "syncDesktopName": true,
       "icon": "assets/icon-1024.png",
       "artifactName": "AttendanceReport-${version}-linux-${arch}.${ext}"
     }
